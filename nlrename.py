@@ -1,23 +1,29 @@
 #!/usr/bin/env python3
 """
 Natural Language File Renamer (nlrename)
+A CLI tool to batch-rename files using natural language (e.g., "today's date + original name").
 
-A CLI tool to rename files using natural language expressions.
-Example: `nlrename "today's date + original name" *.txt`
+Usage:
+  nlrename "<pattern>" <files>...
+  nlrename --help
+
+Examples:
+  nlrename "today's date + original name" *.txt
+  nlrename "lowercase + replace ' ' with '_'" *.jpg
 """
 
 import os
 import re
 import click
 from datetime import datetime
-from dateutil.parser import parse
+from typing import List, Optional
 
 
 @click.command()
-@click.argument('pattern', type=str)
-@click.argument('files', nargs=-1, type=click.Path(exists=True))
-@click.option('--dry-run', is_flag=True, help="Preview changes without renaming.")
-def cli(pattern: str, files: list, dry_run: bool):
+@click.argument("pattern", type=str)
+@click.argument("files", type=click.Path(exists=True), nargs=-1)
+@click.option("--dry-run", is_flag=True, help="Show what would be renamed without actually doing it.")
+def cli(pattern: str, files: List[str], dry_run: bool) -> None:
     """Rename files using natural language patterns."""
     if not files:
         raise click.UsageError("No files provided.")
@@ -35,34 +41,32 @@ def cli(pattern: str, files: list, dry_run: bool):
 
 
 def apply_pattern(pattern: str, filename: str) -> str:
-    """Apply natural language pattern to filename."""
+    """Apply natural language pattern to a filename."""
     name, ext = os.path.splitext(filename)
     today = datetime.now().strftime("%Y-%m-%d")
-
+    
     # Replace placeholders
-    result = pattern.replace("today's date", today)
-    result = result.replace("original name", name)
-    result = result.replace("original extension", ext)
-
-    # Parse natural language dates (e.g., "next Monday")
-    if "next " in result or "last " in result:
-        try:
-            result = parse(result, fuzzy=True).strftime("%Y-%m-%d")
-        except ValueError:
-            pass
-
-    # Regex transformations (e.g., "uppercase", "lowercase", "title case")
-    if "uppercase" in result:
-        return name.upper() + ext
-    elif "lowercase" in result:
-        return name.lower() + ext.lower()
-    elif "title case" in result:
-        return name.title() + ext
-
-    # Remove invalid characters
-    result = re.sub(r'[\\/*?:"<>|]', "_", result)
-    return result
-
-
-if __name__ == "__main__":
+    pattern = pattern.replace("today's date", today)
+    pattern = pattern.replace("original name", name)
+    pattern = pattern.replace("extension", ext[1:] if ext else "")
+    
+    # Apply transformations
+    if "lowercase" in pattern:
+        pattern = pattern.replace("lowercase", "").lower()
+    if "uppercase" in pattern:
+        pattern = pattern.replace("uppercase", "").upper()
+    if "replace" in pattern:
+        # Extract replace patterns (e.g., "replace ' ' with '_'")
+        replace_match = re.search(r"replace ['\"](.*?)['\"] with ['\"](.*?)['\"]", pattern)
+        if replace_match:
+            old, new = replace_match.groups()
+            # Remove the replace instruction from the pattern
+            pattern = pattern.replace(replace_match.group(0), "").strip()
+            # Apply the replacement
+            pattern = pattern.replace(old, new)
+    
+    # Remove any remaining transformation keywords
+    pattern = re.sub(r"\b(lowercase|uppercase|replace)\b.*?(\s|$)", "", pattern).strip()
+    
+    return f"{pattern}{ext}"
     cli()
